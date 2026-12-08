@@ -41,13 +41,40 @@ jobs:
           SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           KEYSTORE_TARGET="${RUNNER_TEMP}/release-keystore.jks"
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "Decoding configured release keystore from KEYSTORE_BASE64 secret..."
             printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$KEYSTORE_TARGET"
             KS_PASS="$SECRET_KEYSTORE_PASSWORD"
-            K_ALIAS="${SECRET_KEY_ALIAS:-upload}"
             K_PASS="${SECRET_KEY_PASSWORD:-$SECRET_KEYSTORE_PASSWORD}"
+
+            # app/build.gradle.kts signs release builds using keyAlias = "upload".
+            # Normalize the alias in this temporary runner copy without modifying the keypair.
+            if keytool -list -keystore "$KEYSTORE_TARGET" -storepass "$KS_PASS" -alias upload >/dev/null 2>&1; then
+              echo "Decoded keystore already contains the 'upload' signing alias."
+            else
+              SOURCE_ALIAS=""
+              if [ -n "$SECRET_KEY_ALIAS" ] && keytool -list -keystore "$KEYSTORE_TARGET" -storepass "$KS_PASS" -alias "$SECRET_KEY_ALIAS" >/dev/null 2>&1; then
+                SOURCE_ALIAS="$SECRET_KEY_ALIAS"
+              else
+                SOURCE_ALIAS="$(keytool -list -keystore "$KEYSTORE_TARGET" -storepass "$KS_PASS" | awk -F',' '/PrivateKeyEntry/ {print $1; exit}')"
+              fi
+
+              if [ -z "$SOURCE_ALIAS" ]; then
+                echo "Error: Could not find a PrivateKeyEntry in the decoded release keystore."
+                exit 1
+              fi
+
+              echo "Mapping signing key alias to 'upload' in temporary runner keystore..."
+              keytool -changealias \
+                -keystore "$KEYSTORE_TARGET" \
+                -storepass "$KS_PASS" \
+                -keypass "$K_PASS" \
+                -alias "$SOURCE_ALIAS" \
+                -destalias upload
+            fi
+            K_ALIAS="upload"
           else
             echo "KEYSTORE_BASE64 not set — generating ephemeral PKCS12 release keystore..."
             KS_PASS="$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 24)"
@@ -64,6 +91,9 @@ jobs:
               -validity 10000 \
               -dname "CN=Cadence Release, OU=Engineering, O=Cadence Studio, L=Local, S=NA, C=US"
           fi
+
+          # Verify the 'upload' key entry is readable before running Gradle
+          keytool -list -keystore "$KEYSTORE_TARGET" -storepass "$KS_PASS" -alias "$K_ALIAS" >/dev/null
 
           {
             echo "KEYSTORE_FILE=${KEYSTORE_TARGET}"
