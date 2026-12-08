@@ -44,7 +44,7 @@ jobs:
           KEYSTORE_TARGET="${RUNNER_TEMP}/release-keystore.jks"
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "Decoding configured release keystore from KEYSTORE_BASE64 secret..."
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_TARGET"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$KEYSTORE_TARGET"
             KS_PASS="$SECRET_KEYSTORE_PASSWORD"
             K_ALIAS="${SECRET_KEY_ALIAS:-upload}"
             K_PASS="${SECRET_KEY_PASSWORD:-$SECRET_KEYSTORE_PASSWORD}"
