@@ -1,0 +1,169 @@
+name: Android CI (Debug & Release APK)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Test & Build Debug + Release APKs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Grant execute permission for Gradle wrapper
+        run: chmod +x gradlew
+
+      - name: Provision debug keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              echo "Decoding debug.keystore from debug.keystore.base64..."
+              tr -d '\n\r ' < debug.keystore.base64 | base64 --decode > debug.keystore
+            else
+              echo "Generating fresh debug.keystore..."
+              keytool -genkeypair \
+                -storetype PKCS12 \
+                -keystore debug.keystore \
+                -storepass android \
+                -keypass android \
+                -alias androiddebugkey \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug, O=Android, C=US"
+            fi
+          fi
+
+      - name: Provision release signing keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_TARGET="${RUNNER_TEMP}/ci-release-keystore.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Decoding configured release keystore from KEYSTORE_BASE64 secret..."
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$KEYSTORE_TARGET"
+            KS_PASS="$SECRET_KEYSTORE_PASSWORD"
+            K_PASS="${SECRET_KEY_PASSWORD:-$SECRET_KEYSTORE_PASSWORD}"
+
+            if keytool -list -keystore "$KEYSTORE_TARGET" -storepass "$KS_PASS" -alias upload >/dev/null 2>&1; then
+              echo "Decoded keystore already contains the 'upload' signing alias."
+            else
+              SOURCE_ALIAS=""
+              if [ -n "$SECRET_KEY_ALIAS" ] && keytool -list -keystore "$KEYSTORE_TARGET" -storepass "$KS_PASS" -alias "$SECRET_KEY_ALIAS" >/dev/null 2>&1; then
+                SOURCE_ALIAS="$SECRET_KEY_ALIAS"
+              else
+                SOURCE_ALIAS="$(keytool -list -keystore "$KEYSTORE_TARGET" -storepass "$KS_PASS" | awk -F',' '/PrivateKeyEntry/ {print $1; exit}')"
+              fi
+
+              if [ -z "$SOURCE_ALIAS" ]; then
+                echo "Error: Could not find a PrivateKeyEntry in the decoded release keystore."
+                exit 1
+              fi
+
+              echo "Mapping signing key alias to 'upload' in temporary runner keystore..."
+              keytool -changealias \
+                -keystore "$KEYSTORE_TARGET" \
+                -storepass "$KS_PASS" \
+                -keypass "$K_PASS" \
+                -alias "$SOURCE_ALIAS" \
+                -destalias upload
+            fi
+            K_ALIAS="upload"
+          else
+            echo "KEYSTORE_BASE64 not set — generating ephemeral PKCS12 release keystore for CI verification..."
+            KS_PASS="$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 24)"
+            K_ALIAS="upload"
+            K_PASS="$KS_PASS"
+            keytool -genkeypair \
+              -storetype PKCS12 \
+              -keystore "$KEYSTORE_TARGET" \
+              -storepass "$KS_PASS" \
+              -keypass "$K_PASS" \
+              -alias "$K_ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Cadence CI, OU=Engineering, O=Cadence Studio, L=Local, S=NA, C=US"
+          fi
+
+          keytool -list -keystore "$KEYSTORE_TARGET" -storepass "$KS_PASS" -alias "$K_ALIAS" >/dev/null
+
+          {
+            echo "KEYSTORE_FILE=${KEYSTORE_TARGET}"
+            echo "KEYSTORE_PATH=${KEYSTORE_TARGET}"
+            echo "KEYSTORE_PASSWORD=${KS_PASS}"
+            echo "STORE_PASSWORD=${KS_PASS}"
+            echo "KEY_ALIAS=${K_ALIAS}"
+            echo "KEY_PASSWORD=${K_PASS}"
+          } >> "$GITHUB_ENV"
+
+      - name: Run JVM unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Build Release APK (R8 minified)
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cadence-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cadence-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload unit test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 7

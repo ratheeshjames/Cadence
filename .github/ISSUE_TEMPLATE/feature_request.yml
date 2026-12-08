@@ -1,0 +1,41 @@
+name: Feature Request
+description: Suggest a new capability or enhancement for Cadence
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the workflow gap or friction you are experiencing.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you envision this feature working in Cadence.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area of the app
+      options:
+        - Tasks & Quick Capture
+        - Calendar
+        - Pomodoro Focus & Soundscapes
+        - Habits
+        - Insights & Eisenhower Matrix
+        - Settings, Backup & Security
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context (optional)
+      description: Any sketches, references, or edge cases to consider.

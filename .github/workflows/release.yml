@@ -10,13 +10,18 @@ on:
         description: 'Release version tag (e.g. v1.0.0)'
         required: false
         default: 'v1.0.0'
+      prerelease:
+        description: 'Mark GitHub Release as a pre-release'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
 
 jobs:
   build-release:
-    name: Build Signed Release APK
+    name: Build & Publish Signed APKs
     runs-on: ubuntu-latest
 
     steps:
@@ -28,10 +33,42 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
-          cache: 'gradle'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
 
       - name: Grant execute permission for Gradle wrapper
         run: chmod +x gradlew
+
+      - name: Provision debug keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              echo "Decoding debug.keystore from debug.keystore.base64..."
+              tr -d '\n\r ' < debug.keystore.base64 | base64 --decode > debug.keystore
+            else
+              echo "Generating fresh debug.keystore..."
+              keytool -genkeypair \
+                -storetype PKCS12 \
+                -keystore debug.keystore \
+                -storepass android \
+                -keypass android \
+                -alias androiddebugkey \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug, O=Android, C=US"
+            fi
+          fi
 
       - name: Provision release signing keystore
         shell: bash
@@ -50,7 +87,7 @@ jobs:
             K_PASS="${SECRET_KEY_PASSWORD:-$SECRET_KEYSTORE_PASSWORD}"
 
             # app/build.gradle.kts signs release builds using keyAlias = "upload".
-            # Normalize the alias in this temporary runner copy without modifying the keypair.
+            # Normalize the alias in this temporary runner copy without altering the keypair.
             if keytool -list -keystore "$KEYSTORE_TARGET" -storepass "$KS_PASS" -alias upload >/dev/null 2>&1; then
               echo "Decoded keystore already contains the 'upload' signing alias."
             else
@@ -107,35 +144,72 @@ jobs:
       - name: Run JVM unit tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
-      - name: Build release APK
-        run: ./gradlew assembleRelease --no-daemon --stacktrace
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Prepare release artifact
+      - name: Build Release APK (R8 minified)
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Prepare release artifacts & SHA-256 checksums
         id: artifact
         shell: bash
         run: |
+          set -euo pipefail
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             RELEASE_TAG="${GITHUB_REF_NAME}"
           else
             RELEASE_TAG="${{ inputs.release_tag || 'v1.0.0' }}"
           fi
 
-          SOURCE_APK="$(find app/build/outputs/apk/release -maxdepth 2 -name '*.apk' | head -n 1)"
-          if [ -z "$SOURCE_APK" ]; then
+          RELEASE_APK_SRC="$(find app/build/outputs/apk/release -maxdepth 2 -name '*.apk' | head -n 1)"
+          DEBUG_APK_SRC="$(find app/build/outputs/apk/debug -maxdepth 2 -name '*.apk' | head -n 1)"
+
+          if [ -z "$RELEASE_APK_SRC" ]; then
             echo "Error: No release APK found under app/build/outputs/apk/release"
             exit 1
           fi
+          if [ -z "$DEBUG_APK_SRC" ]; then
+            echo "Error: No debug APK found under app/build/outputs/apk/debug"
+            exit 1
+          fi
 
-          RENAMED_APK="Cadence-${RELEASE_TAG}-release.apk"
-          cp "$SOURCE_APK" "$RENAMED_APK"
+          OUT_DIR="release-dist"
+          mkdir -p "$OUT_DIR"
+
+          RELEASE_APK_NAME="Cadence-${RELEASE_TAG}-release.apk"
+          DEBUG_APK_NAME="Cadence-${RELEASE_TAG}-debug.apk"
+
+          cp "$RELEASE_APK_SRC" "${OUT_DIR}/${RELEASE_APK_NAME}"
+          cp "$DEBUG_APK_SRC" "${OUT_DIR}/${DEBUG_APK_NAME}"
+
+          (
+            cd "$OUT_DIR"
+            sha256sum "$RELEASE_APK_NAME" "$DEBUG_APK_NAME" > SHA256SUMS.txt
+          )
+
           echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
-          echo "apk_path=${RENAMED_APK}" >> "$GITHUB_OUTPUT"
+          echo "release_apk=${OUT_DIR}/${RELEASE_APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "debug_apk=${OUT_DIR}/${DEBUG_APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "checksums=${OUT_DIR}/SHA256SUMS.txt" >> "$GITHUB_OUTPUT"
+
+      - name: Upload workflow build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cadence-${{ steps.artifact.outputs.release_tag }}-apks
+          path: |
+            ${{ steps.artifact.outputs.release_apk }}
+            ${{ steps.artifact.outputs.debug_apk }}
+            ${{ steps.artifact.outputs.checksums }}
+          retention-days: 30
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.artifact.outputs.release_tag }}
           name: Cadence ${{ steps.artifact.outputs.release_tag }}
+          prerelease: ${{ inputs.prerelease || false }}
           generate_release_notes: true
           files: |
-            ${{ steps.artifact.outputs.apk_path }}
+            ${{ steps.artifact.outputs.release_apk }}
+            ${{ steps.artifact.outputs.debug_apk }}
+            ${{ steps.artifact.outputs.checksums }}
