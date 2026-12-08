@@ -1,0 +1,29 @@
+# Gradle & Build Outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local Environment & Secrets
+local.properties
+.env
+
+# Keystores & Signing Credentials
+*.jks
+*.keystore
+*.p12
+debug.keystore
+my-upload-key.jks
+
+# IntelliJ / Android Studio IDE Files
+*.iml
+.idea/
+.navigation/
+
+# OS & Misc
+.DS_Store
+Thumbs.db
+*.log

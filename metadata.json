@@ -1,0 +1,6 @@
+{
+  "name": "Cadence",
+  "description": "Local-first personal productivity, task orchestration, habit tracking, and Pomodoro focus studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

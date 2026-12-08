@@ -1,0 +1,86 @@
+<resources>
+    <string name="app_name">Cadence</string>
+
+    <!-- Navigation Destinations -->
+    <string name="nav_tasks">Tasks</string>
+    <string name="nav_calendar">Calendar</string>
+    <string name="nav_focus">Focus</string>
+    <string name="nav_habits">Habits</string>
+    <string name="nav_insights">Insights</string>
+
+    <!-- Quick Capture -->
+    <string name="quick_capture_fab_cd">Quick capture task</string>
+    <string name="quick_capture_title">Quick Capture</string>
+    <string name="quick_capture_placeholder">e.g. Ship design audit tomorrow p1 #work 30m</string>
+    <string name="quick_capture_voice_cd">Voice capture</string>
+    <string name="quick_capture_voice_listening">Listening…</string>
+    <string name="quick_capture_add">Add Task</string>
+    <string name="quick_capture_hint">Supports p1–p4, today, tomorrow, #project, and 15m/1h</string>
+    <string name="quick_capture_mic_denied">Microphone permission is needed for voice capture.</string>
+    <string name="quick_capture_voice_unavailable">On-device speech recognition is unavailable.</string>
+
+    <!-- Tasks -->
+    <string name="tasks_filter_today">Today</string>
+    <string name="tasks_filter_inbox">Inbox</string>
+    <string name="tasks_filter_upcoming">Upcoming</string>
+    <string name="tasks_filter_backlog">Backlog</string>
+    <string name="tasks_empty_title">All clear</string>
+    <string name="tasks_empty_subtitle">Capture a task with the button below using natural dates, priorities, and #projects.</string>
+    <string name="tasks_add_project">New Project</string>
+    <string name="tasks_project_name_hint">Project name</string>
+    <string name="tasks_create">Create</string>
+    <string name="tasks_cancel">Cancel</string>
+    <string name="tasks_delete_cd">Delete task</string>
+    <string name="tasks_complete_cd">Toggle task completion</string>
+
+    <!-- Calendar -->
+    <string name="calendar_mode_day">Day</string>
+    <string name="calendar_mode_multiday">3-Day</string>
+    <string name="calendar_mode_month">Month</string>
+    <string name="calendar_empty_day">No tasks scheduled for this date</string>
+    <string name="calendar_prev_cd">Previous period</string>
+    <string name="calendar_next_cd">Next period</string>
+    <string name="calendar_today">Today</string>
+
+    <!-- Focus -->
+    <string name="focus_mode_pomodoro">Pomodoro</string>
+    <string name="focus_mode_stopwatch">Stopwatch</string>
+    <string name="focus_start">Start</string>
+    <string name="focus_pause">Pause</string>
+    <string name="focus_reset">Reset</string>
+    <string name="focus_complete_session">Log Session</string>
+    <string name="focus_strict_mode">Strict Mode</string>
+    <string name="focus_strict_mode_desc">Lock navigation and prevent interruptions while a session is running</string>
+    <string name="focus_soundscape_title">Ambient Soundscape</string>
+    <string name="focus_phase_work">Deep Focus</string>
+    <string name="focus_phase_break">Short Break</string>
+
+    <!-- Habits -->
+    <string name="habits_add">New Habit</string>
+    <string name="habits_empty_title">Build consistent cadence</string>
+    <string name="habits_empty_subtitle">Track daily rituals or weekly quantitative targets with streak continuity.</string>
+    <string name="habits_name_hint">Habit title (e.g. Deep Reading)</string>
+    <string name="habits_target_hint">Daily target count</string>
+    <string name="habits_unit_hint">Unit (e.g. pages, mins, sessions)</string>
+    <string name="habits_increment_cd">Log habit progress</string>
+
+    <!-- Insights -->
+    <string name="insights_focus_minutes">Focus Time</string>
+    <string name="insights_tasks_completed">Completed</string>
+    <string name="insights_active_streaks">Top Streak</string>
+    <string name="insights_project_distribution">Project Time Distribution</string>
+    <string name="insights_project_empty">Complete focus sessions or assign task durations to see time allocation across projects.</string>
+    <string name="insights_matrix_title">Eisenhower Priority Matrix</string>
+    <string name="insights_q1">Do First</string>
+    <string name="insights_q1_sub">Urgent &amp; Important (P1)</string>
+    <string name="insights_q2">Schedule</string>
+    <string name="insights_q2_sub">Important (P2)</string>
+    <string name="insights_q3">Delegate</string>
+    <string name="insights_q3_sub">Urgent (P3)</string>
+    <string name="insights_q4">Backlog</string>
+    <string name="insights_q4_sub">Low Priority (P4)</string>
+
+    <!-- Settings / Theme -->
+    <string name="settings_dynamic_color">Dynamic Color</string>
+    <string name="settings_toggle_theme_cd">Toggle dynamic color</string>
+</resources>

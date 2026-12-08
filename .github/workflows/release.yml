@@ -1,0 +1,111 @@
+name: Build & Publish Android Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release version tag (e.g. v1.0.0)'
+        required: false
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    name: Build Signed Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Grant execute permission for Gradle wrapper
+        run: chmod +x gradlew
+
+      - name: Provision release signing keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KEYSTORE_TARGET="${RUNNER_TEMP}/release-keystore.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Decoding configured release keystore from KEYSTORE_BASE64 secret..."
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_TARGET"
+            KS_PASS="$SECRET_KEYSTORE_PASSWORD"
+            K_ALIAS="${SECRET_KEY_ALIAS:-upload}"
+            K_PASS="${SECRET_KEY_PASSWORD:-$SECRET_KEYSTORE_PASSWORD}"
+          else
+            echo "KEYSTORE_BASE64 not set — generating ephemeral PKCS12 release keystore..."
+            KS_PASS="$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 24)"
+            K_ALIAS="upload"
+            K_PASS="$KS_PASS"
+            keytool -genkeypair \
+              -storetype PKCS12 \
+              -keystore "$KEYSTORE_TARGET" \
+              -storepass "$KS_PASS" \
+              -keypass "$K_PASS" \
+              -alias "$K_ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Cadence Release, OU=Engineering, O=Cadence Studio, L=Local, S=NA, C=US"
+          fi
+
+          {
+            echo "KEYSTORE_FILE=${KEYSTORE_TARGET}"
+            echo "KEYSTORE_PATH=${KEYSTORE_TARGET}"
+            echo "KEYSTORE_PASSWORD=${KS_PASS}"
+            echo "STORE_PASSWORD=${KS_PASS}"
+            echo "KEY_ALIAS=${K_ALIAS}"
+            echo "KEY_PASSWORD=${K_PASS}"
+          } >> "$GITHUB_ENV"
+
+      - name: Run JVM unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Build release APK
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Prepare release artifact
+        id: artifact
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+          else
+            RELEASE_TAG="${{ inputs.release_tag || 'v1.0.0' }}"
+          fi
+
+          SOURCE_APK="$(find app/build/outputs/apk/release -maxdepth 2 -name '*.apk' | head -n 1)"
+          if [ -z "$SOURCE_APK" ]; then
+            echo "Error: No release APK found under app/build/outputs/apk/release"
+            exit 1
+          fi
+
+          RENAMED_APK="Cadence-${RELEASE_TAG}-release.apk"
+          cp "$SOURCE_APK" "$RENAMED_APK"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_path=${RENAMED_APK}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.artifact.outputs.release_tag }}
+          name: Cadence ${{ steps.artifact.outputs.release_tag }}
+          generate_release_notes: true
+          files: |
+            ${{ steps.artifact.outputs.apk_path }}
